@@ -17,7 +17,7 @@ const (
 func main() {
 	logger := setupLogger(envDev)
 	config := config.New(logger)
-	err := makeDir(config.TempStoragePath)
+	err := os.MkdirAll(config.TempStoragePath, 0755)
 	if err != nil {
 		logger.Error(err.Error())
 		panic(err)
@@ -43,12 +43,4 @@ func setupLogger(env string) *slog.Logger {
 	}
 
 	return log
-}
-
-func makeDir(dir string) error {
-	err := os.MkdirAll(dir, 0755)
-	if err != nil {
-		return err
-	}
-	return nil
 }
