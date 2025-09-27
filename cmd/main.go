@@ -4,9 +4,9 @@ import (
 	"log/slog"
 	"os"
 
-	"musicc/internal/api/tgbot"
-	"musicc/internal/config"
-	"musicc/internal/services/download"
+	"github.com/kkonst40/musicc/internal/api/tgbot"
+	"github.com/kkonst40/musicc/internal/config"
+	"github.com/kkonst40/musicc/internal/services/download"
 )
 
 const (

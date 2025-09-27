@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"musicc/internal/config"
-	"musicc/internal/services/download"
-	"musicc/internal/utils"
+	"github.com/kkonst40/musicc/internal/config"
+	"github.com/kkonst40/musicc/internal/services/download"
+	"github.com/kkonst40/musicc/internal/utils"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )

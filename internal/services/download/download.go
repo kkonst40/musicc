@@ -11,8 +11,8 @@ import (
 	"runtime"
 	"strings"
 
-	"musicc/internal/config"
-	"musicc/internal/utils"
+	"github.com/kkonst40/musicc/internal/config"
+	"github.com/kkonst40/musicc/internal/utils"
 )
 
 type AudioInfo struct {

@@ -1,4 +1,4 @@
-module musicc
+module github.com/kkonst40/musicc
 
 go 1.24.3
 
