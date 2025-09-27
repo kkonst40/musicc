@@ -1,0 +1,33 @@
+# Игнорируем ненужные файлы при сборке Docker образа
+
+# Git
+.git
+.gitignore
+
+# Временные файлы
+tempstorage/*
+*.tmp
+*.log
+
+# IDE файлы
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS файлы
+.DS_Store
+Thumbs.db
+
+# Уже скомпилированный исполняемый файл
+musicc.exe
+musicc
+
+# Документация
+README.md
+*.md
+
+# Тестовые файлы
+*_test.go
+test/
+tests/
