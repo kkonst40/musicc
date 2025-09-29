@@ -128,20 +128,12 @@ func (d *Download) Download(url string) (string, *AudioInfo, error) {
 }
 
 func IsYoutubeVideoURL(url string) bool {
-	// Регулярное выражение для проверки ссылки на видео YouTube
-	// Поддерживает разные форматы:
-	// - https://www.youtube.com/watch?v=dQw4w9WgXcQ
-	// - https://youtu.be/dQw4w9WgXcQ
-	// - с дополнительными параметрами (&list=...)
 	pattern := `^(https?:\/\/)?(www\.)?(youtube\.com|youtu\.be)\/(watch\?v=|embed\/|v\/|shorts\/)?([a-zA-Z0-9_-]{11})(\S*)?$`
 	re := regexp.MustCompile(pattern)
 	return re.MatchString(url)
 }
 
 func IsYoutubePlaylistURL(url string) bool {
-	// Регулярное выражение для проверки ссылки на плейлист YouTube
-	// Примеры:
-	// - https://www.youtube.com/playlist?list=PLx0sYbCqOb8TBPRdmBHs5Iftvv9TPboYG
 	pattern := `^(https?:\/\/)?(www\.)?(youtube\.com)\/(playlist|watch)\?(.*&)?list=([a-zA-Z0-9_-]+)(&.*)?$`
 	re := regexp.MustCompile(pattern)
 	return re.MatchString(url)
