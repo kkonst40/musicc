@@ -23,35 +23,34 @@ type AudioInfo struct {
 
 type Download struct {
 	tempStoragePath string
+	ytdlpPath       string
 	logger          *slog.Logger
 }
 
 func New(logger *slog.Logger, config *config.Config) *Download {
-	return &Download{
-		tempStoragePath: config.TempStoragePath,
-		logger:          logger,
+	var download Download
+	var err error
+
+	download.logger = logger
+	download.tempStoragePath = config.TempStoragePath
+
+	dir, err := utils.GetCurrentDir()
+	if err != nil {
+		download.logger.Error(err.Error())
 	}
+
+	switch runtime.GOOS {
+	case "windows":
+		download.ytdlpPath = filepath.Join(dir, "bin", "yt-dlp.exe")
+	case "linux":
+		download.ytdlpPath = filepath.Join(dir, "bin", "yt-dlp")
+	}
+
+	return &download
 }
 
 func (d *Download) GetVideoInfo(url string) (*AudioInfo, error) {
-	dir, err := utils.GetCurrentDir()
-	if err != nil {
-		return nil, err
-	}
-
-	d.logger.Debug("FROM GETVIDEOINFO ----- " + dir)
-
-	var ytdlpPath string
-	switch runtime.GOOS {
-	case "windows":
-		ytdlpPath = filepath.Join(dir, "bin", "yt-dlp.exe")
-	case "linux":
-		ytdlpPath = filepath.Join(dir, "bin", "yt-dlp")
-	}
-
-	d.logger.Debug("FROM GETVIDEOINFO ----- " + ytdlpPath)
-
-	cmd := exec.Command(ytdlpPath,
+	cmd := exec.Command(d.ytdlpPath,
 		"--skip-download",
 		"--print", "%(id)s",
 		"--print", "%(title)s",
@@ -63,7 +62,7 @@ func (d *Download) GetVideoInfo(url string) (*AudioInfo, error) {
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 
-	err = cmd.Run()
+	err := cmd.Run()
 	if err != nil {
 		return nil, err
 	}
@@ -101,17 +100,9 @@ func (d *Download) Download(url string) (string, *AudioInfo, error) {
 		return "", nil, err
 	}
 
-	var ytdlpPath string
-	switch runtime.GOOS {
-	case "windows":
-		ytdlpPath = filepath.Join(dir, "bin", "yt-dlp.exe")
-	case "linux":
-		ytdlpPath = filepath.Join(dir, "bin", "yt-dlp")
-	}
-
 	outputPath := filepath.Join(dir, d.tempStoragePath)
 	cmd := exec.Command(
-		ytdlpPath,
+		d.ytdlpPath,
 		"-x", url,
 		"-o", "musicc_%(id)s.%(ext)s",
 		"--paths", outputPath,
