@@ -6,7 +6,6 @@ tempstorage/*
 *.log
 
 .vscode/
-.idea/
 *.swp
 *.swo
 

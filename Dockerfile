@@ -1,4 +1,4 @@
-FROM golang:1.24.3 AS builder
+FROM golang:1.25.5 AS builder
 
 RUN apt-get update && apt-get install -y \
     git \
@@ -20,7 +20,6 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-RUN mkdir -p bin tempstorage
 COPY --from=builder /app/musicc .
 COPY --from=builder /app/config.json .
 COPY --from=builder /app/bin/yt-dlp_linux ./bin/yt-dlp
