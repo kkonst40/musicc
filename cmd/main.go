@@ -1,46 +1,46 @@
 package main
 
 import (
+	"log"
 	"log/slog"
 	"os"
 
-	"github.com/kkonst40/musicc/internal/api/tgbot"
+	"github.com/kkonst40/musicc/internal/api"
 	"github.com/kkonst40/musicc/internal/config"
-	"github.com/kkonst40/musicc/internal/services/download"
-)
-
-const (
-	envDev  = "dev"
-	envProd = "prod"
+	"github.com/kkonst40/musicc/internal/service"
+	"github.com/kkonst40/musicc/internal/utils"
 )
 
 func main() {
-	logger := setupLogger(envDev)
-	config := config.New(logger)
-	err := os.MkdirAll(config.TempStoragePath, 0755)
+	cfg, err := config.New()
 	if err != nil {
-		logger.Error(err.Error())
-		panic(err)
+		log.Fatalf("Config loading error: %v", err.Error())
 	}
-	ds := download.New(logger, config)
 
-	mb := tgbot.New(ds, logger, config)
-	mb.Run()
+	slog.SetDefault(setupLogger(cfg.Env))
+
+	currDir, err := utils.GetCurrentDir()
+	if err != nil {
+		log.Fatalf("Getting current directory error: %v", err.Error())
+	}
+
+	downloadService, err := service.New(cfg, currDir)
+	if err != nil {
+		log.Fatalf("Download service init error: %v", err.Error())
+	}
+	bot, err := api.New(downloadService, cfg, currDir)
+	if err != nil {
+		log.Fatalf("Bot init error: %v", err.Error())
+	}
+
+	bot.Run()
 }
 
 func setupLogger(env string) *slog.Logger {
-	var log *slog.Logger
-
-	switch env {
-	case envDev:
-		log = slog.New(
-			slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}),
-		)
-	case envProd:
-		log = slog.New(
-			slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}),
-		)
+	lvl := slog.LevelDebug
+	if env == "prod" {
+		lvl = slog.LevelInfo
 	}
 
-	return log
+	return slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}))
 }

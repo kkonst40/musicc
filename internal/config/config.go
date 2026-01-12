@@ -2,31 +2,34 @@ package config
 
 import (
 	"encoding/json"
-	"log/slog"
 	"os"
+	"path/filepath"
+
+	"github.com/kkonst40/musicc/internal/utils"
 )
 
 type Config struct {
+	Env             string `json:"env"`
 	TempStoragePath string `json:"tempStoragePath"`
 	MyID            int64  `json:"myId"`
 	BotToken        string `json:"botToken"`
 }
 
-func New(logger *slog.Logger) *Config {
-	file, err := os.ReadFile("secrets.json")
+func New() (*Config, error) {
+	currDir, err := utils.GetCurrentDir()
 	if err != nil {
-		logger.Error(err.Error())
-		panic(err)
+		return nil, err
+	}
+
+	file, err := os.Open(filepath.Join(currDir, "config.json"))
+	if err != nil {
+		return nil, err
 	}
 
 	var config Config
-	err = json.Unmarshal(file, &config)
-	if err != nil {
-		logger.Error(err.Error())
-		panic(err)
+	if err := json.NewDecoder(file).Decode(&config); err != nil {
+		return nil, err
 	}
 
-	config.TempStoragePath = "tempstorage"
-
-	return &config
+	return &config, nil
 }

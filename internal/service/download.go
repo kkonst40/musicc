@@ -1,18 +1,18 @@
-package download
+package service
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/kkonst40/musicc/internal/config"
-	"github.com/kkonst40/musicc/internal/utils"
 )
 
 type AudioInfo struct {
@@ -24,29 +24,29 @@ type AudioInfo struct {
 type Download struct {
 	tempStoragePath string
 	ytdlpPath       string
-	logger          *slog.Logger
 }
 
-func New(logger *slog.Logger, config *config.Config) *Download {
-	var download Download
-	var err error
-
-	download.logger = logger
-	download.tempStoragePath = config.TempStoragePath
-
-	dir, err := utils.GetCurrentDir()
-	if err != nil {
-		download.logger.Error(err.Error())
-	}
-
+func New(cfg *config.Config, currDir string) (*Download, error) {
+	var fullYtdlpPath string
 	switch runtime.GOOS {
 	case "windows":
-		download.ytdlpPath = filepath.Join(dir, "bin", "yt-dlp.exe")
+		fullYtdlpPath = filepath.Join(currDir, "bin", "yt-dlp.exe")
 	case "linux":
-		download.ytdlpPath = filepath.Join(dir, "bin", "yt-dlp")
+		fullYtdlpPath = filepath.Join(currDir, "bin", "yt-dlp")
+	default:
+		return nil, fmt.Errorf("unexpected OS")
 	}
 
-	return &download
+	fullTempStoragePath := filepath.Join(currDir, cfg.TempStoragePath)
+	err := os.MkdirAll(fullTempStoragePath, 0755)
+	if err != nil {
+		return nil, err
+	}
+
+	return &Download{
+		tempStoragePath: fullTempStoragePath,
+		ytdlpPath:       fullYtdlpPath,
+	}, nil
 }
 
 func (d *Download) GetVideoInfo(url string) (*AudioInfo, error) {
@@ -64,12 +64,13 @@ func (d *Download) GetVideoInfo(url string) (*AudioInfo, error) {
 
 	err := cmd.Run()
 	if err != nil {
+		slog.Debug("running command", "error", err.Error())
 		return nil, err
 	}
 
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	if len(lines) < 3 {
-		return nil, errors.New("unexpected output format")
+		return nil, fmt.Errorf("unexpected output format")
 	}
 
 	audioInfo := &AudioInfo{
@@ -78,44 +79,45 @@ func (d *Download) GetVideoInfo(url string) (*AudioInfo, error) {
 		Artist: lines[2],
 	}
 
-	d.logger.Debug("FROM GETVIDEOINFO -----" + lines[0])
-	d.logger.Debug("FROM GETVIDEOINFO -----" + lines[1])
-	d.logger.Debug("FROM GETVIDEOINFO -----" + lines[2])
+	slog.Debug("GETVIDEOINFO -----", "ID", lines[0])
+	slog.Debug("GETVIDEOINFO -----", "Title", lines[1])
+	slog.Debug("GETVIDEOINFO -----", "Artist", lines[2])
 
 	return audioInfo, nil
 }
 
 func (d *Download) Download(url string) (string, *AudioInfo, error) {
 	if !IsYoutubeVideoURL(url) {
-		return "", nil, errors.New("URL is not valid")
+		slog.Debug("not a video")
+		return "", nil, fmt.Errorf("URL is not valid")
 	}
 
-	audioInfo, err := d.GetVideoInfo(url)
-	if err != nil {
-		return "", nil, err
-	}
+	//audioInfo, err := d.GetVideoInfo(url)
+	//if err != nil {
+	//	slog.Debug("getting video info", "error", err)
+	//	return "", nil, err
+	//}
 
-	dir, err := utils.GetCurrentDir()
-	if err != nil {
-		return "", nil, err
-	}
+	ID := uuid.New()
+	outputFileString := fmt.Sprintf("musicc_%v.mp3", ID)
 
-	outputPath := filepath.Join(dir, d.tempStoragePath)
 	cmd := exec.Command(
 		d.ytdlpPath,
 		"-x", url,
-		"-o", "musicc_%(id)s.%(ext)s",
-		"--paths", outputPath,
+		"-o", outputFileString,
+		//"-o", "musicc_%(id)s.%(ext)s",
+		"--paths", d.tempStoragePath,
 		"--audio-quality", "0",
 		"--audio-format", "mp3",
 	)
 
-	err = cmd.Run()
+	err := cmd.Run()
 	if err != nil {
+		slog.Debug("command running", "error", err)
 		return "", nil, err
 	}
 
-	return filepath.Join(dir, d.tempStoragePath, fmt.Sprintf("musicc_%v.mp3", audioInfo.ID)), audioInfo, nil
+	return filepath.Join(d.tempStoragePath, outputFileString), nil, nil
 }
 
 func IsYoutubeVideoURL(url string) bool {
