@@ -15,6 +15,11 @@ import (
 	"github.com/kkonst40/musicc/internal/config"
 )
 
+var (
+	reVideo    = regexp.MustCompile(`^(https?:\/\/)?(www\.)?(youtube\.com|youtu\.be)\/(watch\?v=|embed\/|v\/|shorts\/)?([a-zA-Z0-9_-]{11})(\S*)?$`)
+	rePlaylist = regexp.MustCompile(`^(https?:\/\/)?(www\.)?(youtube\.com)\/(playlist|watch)\?(.*&)?list=([a-zA-Z0-9_-]+)(&.*)?$`)
+)
+
 type AudioInfo struct {
 	ID     string
 	Title  string
@@ -28,6 +33,10 @@ type Download struct {
 
 func New(cfg *config.Config, currDir string) (*Download, error) {
 	var fullYtdlpPath string
+	if err := checkFFmpeg(filepath.Join(currDir, "bin")); err != nil {
+		return nil, err
+	}
+
 	switch runtime.GOOS {
 	case "windows":
 		fullYtdlpPath = filepath.Join(currDir, "bin", "yt-dlp.exe")
@@ -49,6 +58,34 @@ func New(cfg *config.Config, currDir string) (*Download, error) {
 	}, nil
 }
 
+func checkFFmpeg(searchDir string) error {
+	_, err := exec.LookPath("ffmpeg")
+	if err == nil {
+		return nil
+	}
+
+	execName := "ffmpeg"
+	if runtime.GOOS == "windows" {
+		execName = "ffmpeg.exe"
+	}
+
+	ffmpegPath := filepath.Join(searchDir, execName)
+
+	info, err := os.Stat(ffmpegPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("ffmpeg not found in the PATH or in folder %s", searchDir)
+		}
+		return err
+	}
+
+	if info.IsDir() {
+		return fmt.Errorf("ffmpeg in %s folder is not an executable file", searchDir)
+	}
+
+	return nil
+}
+
 func (d *Download) GetVideoInfo(url string) (*AudioInfo, error) {
 	cmd := exec.Command(d.ytdlpPath,
 		"--skip-download",
@@ -64,8 +101,7 @@ func (d *Download) GetVideoInfo(url string) (*AudioInfo, error) {
 
 	err := cmd.Run()
 	if err != nil {
-		slog.Debug("running command", "error", err.Error())
-		return nil, err
+		return nil, fmt.Errorf("yt-dlp error: %w (stderr: %s)", err, out.String())
 	}
 
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
@@ -88,46 +124,41 @@ func (d *Download) GetVideoInfo(url string) (*AudioInfo, error) {
 
 func (d *Download) Download(url string) (string, *AudioInfo, error) {
 	if !IsYoutubeVideoURL(url) {
-		slog.Debug("not a video")
 		return "", nil, fmt.Errorf("URL is not valid")
 	}
 
 	//audioInfo, err := d.GetVideoInfo(url)
 	//if err != nil {
-	//	slog.Debug("getting video info", "error", err)
 	//	return "", nil, err
 	//}
 
 	ID := uuid.New()
-	outputFileString := fmt.Sprintf("musicc_%v.mp3", ID)
+	outputFileString := fmt.Sprintf("musicc_%s.mp3", ID)
 
 	cmd := exec.Command(
 		d.ytdlpPath,
 		"-x", url,
 		"-o", outputFileString,
-		//"-o", "musicc_%(id)s.%(ext)s",
 		"--paths", d.tempStoragePath,
 		"--audio-quality", "0",
 		"--audio-format", "mp3",
 	)
 
+	var out bytes.Buffer
+	cmd.Stderr = &out
+
 	err := cmd.Run()
 	if err != nil {
-		slog.Debug("command running", "error", err)
-		return "", nil, err
+		return "", nil, fmt.Errorf("yt-dlp error: %w (stderr: %s)", err, out.String())
 	}
 
 	return filepath.Join(d.tempStoragePath, outputFileString), nil, nil
 }
 
 func IsYoutubeVideoURL(url string) bool {
-	pattern := `^(https?:\/\/)?(www\.)?(youtube\.com|youtu\.be)\/(watch\?v=|embed\/|v\/|shorts\/)?([a-zA-Z0-9_-]{11})(\S*)?$`
-	re := regexp.MustCompile(pattern)
-	return re.MatchString(url)
+	return reVideo.MatchString(url)
 }
 
 func IsYoutubePlaylistURL(url string) bool {
-	pattern := `^(https?:\/\/)?(www\.)?(youtube\.com)\/(playlist|watch)\?(.*&)?list=([a-zA-Z0-9_-]+)(&.*)?$`
-	re := regexp.MustCompile(pattern)
-	return re.MatchString(url)
+	return rePlaylist.MatchString(url)
 }
