@@ -11,7 +11,6 @@ import (
 type Config struct {
 	Env             string `json:"env"`
 	TempStoragePath string `json:"tempStoragePath"`
-	MyID            int64  `json:"myId"`
 	BotToken        string `json:"botToken"`
 }
 
