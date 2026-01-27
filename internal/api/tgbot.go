@@ -19,7 +19,6 @@ type TgBot struct {
 	downloadService *service.Download
 	tempStoragePath string
 	botToken        string
-	myID            int64
 	api             *tgbotapi.BotAPI
 	cache           *Cache
 }
@@ -43,9 +42,8 @@ func New(downloadService *service.Download, cfg *config.Config, currDir string) 
 		downloadService: downloadService,
 		tempStoragePath: filepath.Join(currDir, cfg.TempStoragePath),
 		botToken:        cfg.BotToken,
-		myID:            cfg.MyID,
 		api:             API,
-		cache:           &Cache{Map: map[int64]C{}},
+		cache:           &Cache{data: map[int64]Info{}},
 	}, nil
 }
 
@@ -61,32 +59,33 @@ func (b *TgBot) Run() {
 		}
 
 		switch {
-		case message.From.ID != b.myID:
-			msg := tgbotapi.NewMessage(message.Chat.ID, "У вас нет доступа к этому боту.")
-			b.api.Send(msg)
-
 		case message.Command() == "start":
-			slog.Debug("'Start' command")
-			b.handleStartCmd(message)
+			slog.Debug("'Start' command", "userID", message.From.ID, "messageID", message.MessageID)
+			go b.handleStartCmd(message)
 
 		case message.Command() == "set":
-			slog.Debug("'Set' command")
-			b.handleSetCmd(message)
+			slog.Debug("'Set' command", "userID", message.From.ID, "messageID", message.MessageID)
+			go b.handleSetCmd(message)
 
 		case message.Audio != nil:
-			if err := b.handleAudioRename(message); err != nil {
-				slog.Error(err.Error())
-				msg := tgbotapi.NewMessage(message.Chat.ID, "Ошибка при скачивании.")
-				b.api.Send(msg)
-			}
+			slog.Debug("Renaming audio", "userID", message.From.ID, "messageID", message.MessageID)
+			go func() {
+				if err := b.handleAudioRename(message); err != nil {
+					slog.Error("Audio renaming error", "messageID", message.MessageID, "error", err.Error())
+					msg := tgbotapi.NewMessage(message.Chat.ID, "Ошибка при скачивании.")
+					b.api.Send(msg)
+				}
+			}()
 
 		default:
-			slog.Debug("Default request")
-			if err := b.handleAudioDownload(message); err != nil {
-				slog.Error(err.Error())
-				msg := tgbotapi.NewMessage(message.Chat.ID, "Ошибка при скачивании.")
-				b.api.Send(msg)
-			}
+			slog.Debug("Downloading audio", "userID", message.From.ID, "messageID", message.MessageID)
+			go func() {
+				if err := b.handleAudioDownload(message); err != nil {
+					slog.Error("Audio downloading error", "messageID", message.MessageID, "error", err.Error())
+					msg := tgbotapi.NewMessage(message.Chat.ID, "Ошибка при скачивании.")
+					b.api.Send(msg)
+				}
+			}()
 		}
 	}
 }
@@ -96,18 +95,20 @@ func (b *TgBot) handleAudioDownload(message *tgbotapi.Message) error {
 	fields := strings.SplitN(receivedText, "\n", 3)
 
 	if len(fields) == 0 {
-		return fmt.Errorf("Empty message")
+		return fmt.Errorf("empty message")
 	}
 
 	audioFilePath, _, err := b.downloadService.Download(fields[0])
 	if err != nil {
 		return err
 	}
+	defer os.Remove(audioFilePath)
 
 	audioFile, err := os.Open(audioFilePath)
 	if err != nil {
 		return err
 	}
+	defer audioFile.Close()
 
 	audioConfig := tgbotapi.NewAudio(
 		message.Chat.ID,
@@ -129,13 +130,6 @@ func (b *TgBot) handleAudioDownload(message *tgbotapi.Message) error {
 
 	_, err = b.api.Send(audioConfig)
 	if err != nil {
-		audioFile.Close()
-		return err
-	}
-	audioFile.Close()
-
-	err = os.Remove(audioFilePath)
-	if err != nil {
 		return err
 	}
 
@@ -152,7 +146,7 @@ func (b *TgBot) handleSetCmd(message *tgbotapi.Message) {
 	args := message.CommandArguments()
 	parts := strings.SplitN(args, "\n", 2)
 	if len(parts) == 2 {
-		b.cache.Add(message.From.ID, C{Title: parts[0], Artist: parts[1]})
+		b.cache.Add(message.From.ID, Info{Title: parts[0], Artist: parts[1]})
 	} else {
 		b.api.Send(
 			tgbotapi.NewMessage(message.Chat.ID, "Использование:\n/set\n<Title>\n<Artist>"),
@@ -183,11 +177,13 @@ func (b *TgBot) handleAudioRename(message *tgbotapi.Message) error {
 	if err != nil {
 		return err
 	}
+	defer os.Remove(audioFilePath)
 
 	audioFile, err := os.Open(audioFilePath)
 	if err != nil {
 		return err
 	}
+	defer audioFile.Close()
 
 	audioConfig := tgbotapi.NewAudio(
 		message.Chat.ID,
@@ -201,11 +197,6 @@ func (b *TgBot) handleAudioRename(message *tgbotapi.Message) error {
 	audioConfig.Performer = cache.Artist
 
 	_, err = b.api.Send(audioConfig)
-	if err != nil {
-		return err
-	}
-
-	err = os.Remove(audioFilePath)
 	if err != nil {
 		return err
 	}
@@ -229,7 +220,7 @@ func (b *TgBot) downloadTgAudio(audio *tgbotapi.Audio) (string, error) {
 	}
 	defer resp.Body.Close()
 
-	filename := filepath.Join(b.tempStoragePath, audio.FileName)
+	filename := filepath.Join(b.tempStoragePath, filepath.Base(audio.FileName))
 	outFile, err := os.Create(filename)
 	if err != nil {
 		return "", err
