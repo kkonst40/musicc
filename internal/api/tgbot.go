@@ -11,6 +11,7 @@ import (
 
 	"github.com/kkonst40/musicc/internal/config"
 	"github.com/kkonst40/musicc/internal/service"
+	"github.com/redis/go-redis/v9"
 
 	tgbotapi "github.com/go-telegram-bot-api/telegram-bot-api/v5"
 )
@@ -20,7 +21,7 @@ type TgBot struct {
 	tempStoragePath string
 	botToken        string
 	api             *tgbotapi.BotAPI
-	cache           *Cache
+	cache           Cache
 }
 
 type AudioInfo struct {
@@ -37,13 +38,17 @@ func New(downloadService *service.Download, cfg *config.Config, currDir string) 
 	//API.Debug = true
 
 	slog.Info("Authorized", "username", API.Self.UserName)
+	cache := NewRedisCache(&redis.Options{
+		Addr:     cfg.Redis.Address,
+		Password: cfg.Redis.Password,
+	})
 
 	return &TgBot{
 		downloadService: downloadService,
 		tempStoragePath: filepath.Join(currDir, cfg.TempStoragePath),
 		botToken:        cfg.BotToken,
 		api:             API,
-		cache:           &Cache{data: map[int64]Info{}},
+		cache:           cache,
 	}, nil
 }
 
@@ -146,7 +151,7 @@ func (b *TgBot) handleSetCmd(message *tgbotapi.Message) {
 	args := message.CommandArguments()
 	parts := strings.SplitN(args, "\n", 2)
 	if len(parts) == 2 {
-		b.cache.Add(message.From.ID, Info{Title: parts[0], Artist: parts[1]})
+		b.cache.Set(message.From.ID, Info{Title: parts[0], Artist: parts[1]})
 	} else {
 		b.api.Send(
 			tgbotapi.NewMessage(message.Chat.ID, "Использование:\n/set\n<Title>\n<Artist>"),
