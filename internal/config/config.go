@@ -9,9 +9,15 @@ import (
 )
 
 type Config struct {
-	Env             string `json:"env"`
-	TempStoragePath string `json:"tempStoragePath"`
-	BotToken        string `json:"botToken"`
+	Env             string      `json:"env"`
+	TempStoragePath string      `json:"tempStoragePath"`
+	BotToken        string      `json:"botToken"`
+	Redis           RedisConfig `json:"redis"`
+}
+
+type RedisConfig struct {
+	Address  string `json:"address"`
+	Password string `json:"password"`
 }
 
 func New() (*Config, error) {
