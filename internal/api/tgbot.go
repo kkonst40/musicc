@@ -8,8 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/kkonst40/musicc/internal/cache"
+	memcache "github.com/kkonst40/musicc/internal/cache/memory"
+	rediscache "github.com/kkonst40/musicc/internal/cache/redis"
 	"github.com/kkonst40/musicc/internal/config"
+	"github.com/kkonst40/musicc/internal/model"
 	"github.com/kkonst40/musicc/internal/service"
 	"github.com/redis/go-redis/v9"
 
@@ -21,13 +26,7 @@ type TgBot struct {
 	tempStoragePath string
 	botToken        string
 	api             *tgbotapi.BotAPI
-	cache           Cache
-}
-
-type AudioInfo struct {
-	ID     string
-	Title  string
-	Artist string
+	cache           cache.Cache
 }
 
 func New(downloadService *service.Download, cfg *config.Config, currDir string) (*TgBot, error) {
@@ -38,10 +37,16 @@ func New(downloadService *service.Download, cfg *config.Config, currDir string) 
 	//API.Debug = true
 
 	slog.Info("Authorized", "username", API.Self.UserName)
-	cache := NewRedisCache(&redis.Options{
-		Addr:     cfg.Redis.Address,
-		Password: cfg.Redis.Password,
-	})
+	l1Cache := memcache.New(2 * time.Minute)
+	l2Cache := rediscache.New(
+		redis.NewClient(
+			&redis.Options{
+				Addr:     cfg.Redis.Address,
+				Password: cfg.Redis.Password,
+			},
+		),
+	)
+	cache := cache.NewTwoLevelCache(l1Cache, l2Cache)
 
 	return &TgBot{
 		downloadService: downloadService,
@@ -151,7 +156,7 @@ func (b *TgBot) handleSetCmd(message *tgbotapi.Message) {
 	args := message.CommandArguments()
 	parts := strings.SplitN(args, "\n", 2)
 	if len(parts) == 2 {
-		b.cache.Set(message.From.ID, Info{Title: parts[0], Artist: parts[1]})
+		b.cache.Set(message.From.ID, &model.Info{Title: parts[0], Artist: parts[1]})
 	} else {
 		b.api.Send(
 			tgbotapi.NewMessage(message.Chat.ID, "Использование:\n/set\n<Title>\n<Artist>"),
@@ -163,8 +168,12 @@ func (b *TgBot) handleAudioRename(message *tgbotapi.Message) error {
 	audio := message.Audio
 	userID := message.From.ID
 
-	cache, ok := b.cache.Get(userID)
-	if !ok {
+	cache, err := b.cache.Get(userID)
+	if err != nil {
+		return err
+	}
+
+	if cache == nil {
 		audioConfig := tgbotapi.NewAudio(
 			message.Chat.ID,
 			tgbotapi.FileID(audio.FileID),
