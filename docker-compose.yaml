@@ -1,0 +1,40 @@
+services:
+  redis:
+    image: redis
+    container_name: musicc-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - musicc-network
+
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: musicc-bot
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - bot-tempstorage:/app/tempstorage
+    restart: unless-stopped
+    networks:
+      - musicc-network
+
+networks:
+  musicc-network:
+    driver: bridge
+
+volumes:
+  redis-data:
+    driver: local
+  bot-tempstorage:
+    driver: local
