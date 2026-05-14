@@ -1,3 +1,7 @@
 TG bot for downloading music from YT.
 Basically this is a yt-dlp wrapper.
-FFMPEG (in "bin" folder or in PATH) is required for the application to work.
+
+To run the project, use the command
+```
+docker compose up -d --build
+```
