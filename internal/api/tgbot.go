@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -25,8 +26,9 @@ type TgBot struct {
 	downloadService *service.Download
 	tempStoragePath string
 	botToken        string
-	api             *tgbotapi.BotAPI
+	bot             *tgbotapi.BotAPI
 	cache           cache.Cache
+	botID           int64
 }
 
 func New(downloadService *service.Download, cfg *config.Config, currDir string) (*TgBot, error) {
@@ -34,6 +36,7 @@ func New(downloadService *service.Download, cfg *config.Config, currDir string) 
 	if err != nil {
 		return nil, err
 	}
+
 	//API.Debug = true
 
 	slog.Info("Authorized", "username", API.Self.UserName)
@@ -52,15 +55,49 @@ func New(downloadService *service.Download, cfg *config.Config, currDir string) 
 		downloadService: downloadService,
 		tempStoragePath: filepath.Join(currDir, cfg.TempStoragePath),
 		botToken:        cfg.BotToken,
-		api:             API,
+		bot:             API,
 		cache:           cache,
+		botID:           API.Self.ID,
 	}, nil
 }
+
+const (
+	DEFAULT_USE_MSG            = "Использование:\n<URL>\n<Title>\n<Artist>"
+	SET_CMD_USE_MSG            = "Использование:\n/set\n<Title>\n<Artist>"
+	ADDPLAYLIST_CMD_USE_MSG    = "Использование:\n/addplaylist #<Playlist1 name> #<Playlist2 name> ..."
+	REMOVEPLAYLIST_CMD_USE_MSG = "Использование:\n/removeplaylist #<Playlist1 name> #<Playlist2 name> ..."
+)
 
 func (b *TgBot) Run() {
 	u := tgbotapi.NewUpdate(0)
 	u.Timeout = 60
-	updates := b.api.GetUpdatesChan(u)
+	updates := b.bot.GetUpdatesChan(u)
+
+	commands := []tgbotapi.BotCommand{
+		{
+			Command:     "start",
+			Description: "Запустить бота",
+		},
+		{
+			Command:     "set",
+			Description: "Задать данные трека. " + SET_CMD_USE_MSG,
+		},
+		{
+			Command:     "addplaylist",
+			Description: "Добавить трек в плейлист. " + ADDPLAYLIST_CMD_USE_MSG,
+		},
+		{
+			Command:     "removeplaylist",
+			Description: "Убрать трек из плейлиста. " + REMOVEPLAYLIST_CMD_USE_MSG,
+		},
+	}
+
+	setCommandsConfig := tgbotapi.NewSetMyCommands(commands...)
+
+	_, err := b.bot.Request(setCommandsConfig)
+	if err != nil {
+		panic("Ошибка при установке меню команд")
+	}
 
 	for update := range updates {
 		message := update.Message
@@ -77,13 +114,33 @@ func (b *TgBot) Run() {
 			slog.Debug("'Set' command", "userID", message.From.ID, "messageID", message.MessageID)
 			go b.handleSetCmd(message)
 
+		case message.Command() == "addplaylist":
+			slog.Debug("'Add playlist' command", "userID", message.From.ID, "messageID", message.MessageID)
+			go func() {
+				if err := b.handlePlaylist(message, "add"); err != nil {
+					slog.Error("Playlist adding error", "messageID", message.MessageID, "error", err.Error())
+					msg := tgbotapi.NewMessage(message.Chat.ID, "Ошибка при добавлении плейлиста.")
+					b.bot.Send(msg)
+				}
+			}()
+
+		case message.Command() == "removeplaylist":
+			slog.Debug("'Remove playlist' command", "userID", message.From.ID, "messageID", message.MessageID)
+			go func() {
+				if err := b.handlePlaylist(message, "remove"); err != nil {
+					slog.Error("Playlist removing error", "messageID", message.MessageID, "error", err.Error())
+					msg := tgbotapi.NewMessage(message.Chat.ID, "Ошибка при удалении плейлиста.")
+					b.bot.Send(msg)
+				}
+			}()
+
 		case message.Audio != nil:
 			slog.Debug("Renaming audio", "userID", message.From.ID, "messageID", message.MessageID)
 			go func() {
 				if err := b.handleAudioRename(message); err != nil {
 					slog.Error("Audio renaming error", "messageID", message.MessageID, "error", err.Error())
 					msg := tgbotapi.NewMessage(message.Chat.ID, "Ошибка при скачивании.")
-					b.api.Send(msg)
+					b.bot.Send(msg)
 				}
 			}()
 
@@ -93,7 +150,7 @@ func (b *TgBot) Run() {
 				if err := b.handleAudioDownload(message); err != nil {
 					slog.Error("Audio downloading error", "messageID", message.MessageID, "error", err.Error())
 					msg := tgbotapi.NewMessage(message.Chat.ID, "Ошибка при скачивании.")
-					b.api.Send(msg)
+					b.bot.Send(msg)
 				}
 			}()
 		}
@@ -138,7 +195,7 @@ func (b *TgBot) handleAudioDownload(message *tgbotapi.Message) error {
 		audioConfig.Performer = fields[2]
 	}
 
-	_, err = b.api.Send(audioConfig)
+	_, err = b.bot.Send(audioConfig)
 	if err != nil {
 		return err
 	}
@@ -147,9 +204,8 @@ func (b *TgBot) handleAudioDownload(message *tgbotapi.Message) error {
 }
 
 func (b *TgBot) handleStartCmd(message *tgbotapi.Message) {
-	msg := tgbotapi.NewMessage(message.Chat.ID,
-		"Использование:\n<URL>\n<Title>\n<Artist>")
-	b.api.Send(msg)
+	msg := tgbotapi.NewMessage(message.Chat.ID, DEFAULT_USE_MSG)
+	b.bot.Send(msg)
 }
 
 func (b *TgBot) handleSetCmd(message *tgbotapi.Message) {
@@ -158,9 +214,7 @@ func (b *TgBot) handleSetCmd(message *tgbotapi.Message) {
 	if len(parts) == 2 {
 		b.cache.Set(message.From.ID, &model.Info{Title: parts[0], Artist: parts[1]})
 	} else {
-		b.api.Send(
-			tgbotapi.NewMessage(message.Chat.ID, "Использование:\n/set\n<Title>\n<Artist>"),
-		)
+		b.bot.Send(tgbotapi.NewMessage(message.Chat.ID, SET_CMD_USE_MSG))
 	}
 }
 
@@ -179,7 +233,7 @@ func (b *TgBot) handleAudioRename(message *tgbotapi.Message) error {
 			tgbotapi.FileID(audio.FileID),
 		)
 
-		_, err := b.api.Send(audioConfig)
+		_, err := b.bot.Send(audioConfig)
 		if err != nil {
 			return err
 		}
@@ -210,7 +264,7 @@ func (b *TgBot) handleAudioRename(message *tgbotapi.Message) error {
 	audioConfig.Title = cache.Title
 	audioConfig.Performer = cache.Artist
 
-	_, err = b.api.Send(audioConfig)
+	_, err = b.bot.Send(audioConfig)
 	if err != nil {
 		return err
 	}
@@ -220,13 +274,66 @@ func (b *TgBot) handleAudioRename(message *tgbotapi.Message) error {
 	return nil
 }
 
+func (b *TgBot) handlePlaylist(message *tgbotapi.Message, opType string) error {
+	msgToEdit := message.ReplyToMessage
+	if msgToEdit == nil {
+		switch opType {
+		case "add":
+			b.bot.Send(tgbotapi.NewMessage(message.Chat.ID, ADDPLAYLIST_CMD_USE_MSG))
+		case "remove":
+			b.bot.Send(tgbotapi.NewMessage(message.Chat.ID, REMOVEPLAYLIST_CMD_USE_MSG))
+		}
+
+		return nil
+	}
+
+	if msgToEdit.From.ID != b.botID {
+		return fmt.Errorf("not mine")
+	}
+
+	existingPlaylists := strings.Fields(msgToEdit.Caption)
+	playlists := make(map[string]struct{}, len(existingPlaylists))
+
+	for _, pl := range existingPlaylists {
+		playlists[pl] = struct{}{}
+	}
+
+	for plCandidate := range strings.FieldsSeq(message.Text) {
+		if plCandidate[0] != '#' {
+			continue
+		}
+
+		switch opType {
+		case "add":
+			playlists[plCandidate] = struct{}{}
+		case "remove":
+			delete(playlists, plCandidate)
+		}
+	}
+
+	result := make([]string, 0, len(playlists))
+	for pl := range playlists {
+		result = append(result, pl)
+	}
+	sort.Strings(result)
+
+	edit := tgbotapi.NewEditMessageCaption(
+		msgToEdit.Chat.ID,
+		msgToEdit.MessageID,
+		strings.Join(result, " "),
+	)
+
+	_, err := b.bot.Send(edit)
+	return err
+}
+
 func (b *TgBot) downloadTgAudio(audio *tgbotapi.Audio) (string, error) {
-	file, err := b.api.GetFile(tgbotapi.FileConfig{FileID: audio.FileID})
+	file, err := b.bot.GetFile(tgbotapi.FileConfig{FileID: audio.FileID})
 	if err != nil {
 		return "", err
 	}
 
-	url := file.Link(b.api.Token)
+	url := file.Link(b.bot.Token)
 
 	resp, err := http.Get(url)
 	if err != nil {
