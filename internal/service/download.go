@@ -28,33 +28,29 @@ type AudioInfo struct {
 
 type Download struct {
 	tempStoragePath string
-	ytdlpPath       string
+	ytdlp           string
 }
 
 func New(cfg *config.Config, currDir string) (*Download, error) {
-	var fullYtdlpPath string
-	if err := checkFFmpeg(filepath.Join(currDir, "bin")); err != nil {
-		return nil, err
+	_, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		return nil, fmt.Errorf("ffmpeg not found in PATH")
 	}
 
-	switch runtime.GOOS {
-	case "windows":
-		fullYtdlpPath = filepath.Join(currDir, "bin", "yt-dlp.exe")
-	case "linux":
-		fullYtdlpPath = filepath.Join(currDir, "bin", "yt-dlp")
-	default:
-		return nil, fmt.Errorf("unexpected OS")
+	_, err = exec.LookPath("yt-dlp")
+	if err != nil {
+		return nil, fmt.Errorf("yt-dlp not found in PATH")
 	}
 
 	fullTempStoragePath := filepath.Join(currDir, cfg.TempStoragePath)
-	err := os.MkdirAll(fullTempStoragePath, 0755)
+	err = os.MkdirAll(fullTempStoragePath, 0755)
 	if err != nil {
 		return nil, err
 	}
 
 	return &Download{
 		tempStoragePath: fullTempStoragePath,
-		ytdlpPath:       fullYtdlpPath,
+		ytdlp:           "yt-dlp",
 	}, nil
 }
 
@@ -87,7 +83,8 @@ func checkFFmpeg(searchDir string) error {
 }
 
 func (d *Download) GetVideoInfo(url string) (*AudioInfo, error) {
-	cmd := exec.Command(d.ytdlpPath,
+	cmd := exec.Command(
+		d.ytdlp,
 		"--skip-download",
 		"--print", "%(id)s",
 		"--print", "%(title)s",
@@ -136,7 +133,7 @@ func (d *Download) Download(url string) (string, *AudioInfo, error) {
 	outputFileString := fmt.Sprintf("musicc_%s.mp3", ID)
 
 	cmd := exec.Command(
-		d.ytdlpPath,
+		d.ytdlp,
 		"-x", url,
 		"-o", outputFileString,
 		"--paths", d.tempStoragePath,
