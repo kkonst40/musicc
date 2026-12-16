@@ -371,7 +371,6 @@ func (b *TgBot) handleAudioRename(ctx context.Context, message *models.Message) 
 		Title:     info.Title,
 		Performer: info.Artist,
 		Duration:  audio.Duration,
-		Caption:   message.Caption,
 	}
 
 	if _, err = b.api.SendAudio(ctx, audioConfig); err != nil {
