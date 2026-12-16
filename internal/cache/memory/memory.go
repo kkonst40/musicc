@@ -13,13 +13,21 @@ type cacheItem struct {
 }
 
 type MemoryCache struct {
-	data map[int64]cacheItem
-	mu   sync.RWMutex
+	data      map[int64]cacheItem
+	mu        sync.RWMutex
+	ttl       time.Duration
+	done      chan struct{}
+	closeOnce sync.Once
 }
 
 func New(ttl time.Duration) *MemoryCache {
+	if ttl <= 0 {
+		ttl = 2 * time.Minute
+	}
 	c := &MemoryCache{
 		data: make(map[int64]cacheItem),
+		ttl:  ttl,
+		done: make(chan struct{}),
 	}
 
 	go c.startCleaner(ttl)
@@ -27,36 +35,62 @@ func New(ttl time.Duration) *MemoryCache {
 }
 
 func (c *MemoryCache) startCleaner(ttl time.Duration) {
-	ticker := time.NewTicker(1 * time.Minute)
-
-	for range ticker.C {
-		c.mu.Lock()
-		for k, v := range c.data {
-			if time.Since(v.createdAt) > ttl {
-				delete(c.data, k)
-			}
-		}
-		c.mu.Unlock()
+	interval := ttl
+	if interval > time.Minute {
+		interval = time.Minute
 	}
+	if interval < time.Second {
+		interval = time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-c.done:
+			return
+		case <-ticker.C:
+			c.mu.Lock()
+			for k, v := range c.data {
+				if time.Since(v.createdAt) > ttl {
+					delete(c.data, k)
+				}
+			}
+			c.mu.Unlock()
+		}
+	}
+}
+
+// Close stops the background cleaner goroutine.
+func (c *MemoryCache) Close() {
+	c.closeOnce.Do(func() {
+		close(c.done)
+	})
 }
 
 func (c *MemoryCache) Get(key int64) (*model.Info, error) {
 	c.mu.RLock()
-	defer c.mu.RUnlock()
-
 	val, ok := c.data[key]
-	if !ok {
+	c.mu.RUnlock()
+
+	if !ok || time.Since(val.createdAt) > c.ttl || val.value == nil {
 		return nil, nil
 	}
 
-	return val.value, nil
+	copied := *val.value
+	return &copied, nil
 }
 
 func (c *MemoryCache) Set(key int64, value *model.Info) error {
+	if value == nil {
+		return nil
+	}
+	copied := *value
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	c.data[key] = cacheItem{value: value, createdAt: time.Now()}
+	c.data[key] = cacheItem{value: &copied, createdAt: time.Now()}
 	return nil
 }
 

@@ -1,6 +1,10 @@
 .git
 .gitignore
 
+config.json
+.env
+.env.*
+
 tempstorage/*
 *.tmp
 *.log

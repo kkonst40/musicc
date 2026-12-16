@@ -1,0 +1,14 @@
+{
+    "env": "dev",
+    "allowedUserIDs": [123456789],
+    "tempStoragePath": "tempstorage",
+    "maxConcurrentDownloads": 3,
+    "downloadTimeoutSeconds": 300,
+    "cache": {
+        "memoryTTLSeconds": 120,
+        "redisTTLSeconds": 86400
+    },
+    "redis": {
+        "address": "localhost:6379"
+    }
+}
